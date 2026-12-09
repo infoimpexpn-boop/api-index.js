@@ -7,19 +7,25 @@ module.exports = async (req, res) => {
   const target = req.query.url;
   if (!target) return res.status(400).send("Missing target URL");
 
-  const body = req.method === "POST"
-    ? (typeof req.body === "string" ? req.body : new URLSearchParams(req.body).toString())
-    : undefined;
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const rawBody = chunks.length ? Buffer.concat(chunks) : undefined;
 
   const r = await fetch(target, {
     method: req.method,
     headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
+      "Content-Type": req.headers["content-type"] || "application/x-www-form-urlencoded",
       "User-Agent": ""
     },
-    body
+    body: req.method === "POST" ? rawBody : undefined
   });
 
   const buf = Buffer.from(await r.arrayBuffer());
   res.status(r.status).send(buf);
+};
+
+module.exports.config = {
+  api: {
+    bodyParser: false
+  }
 };
