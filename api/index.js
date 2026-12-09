@@ -13,24 +13,25 @@ module.exports = async (req, res) => {
       body = req.body;
     } else if (Buffer.isBuffer(req.body)) {
       body = req.body;
-    } else if (req.body && typeof req.body === "object" && Object.keys(req.body).length > 0) {
+    } else if (req.body && typeof req.body === "object") {
       body = new URLSearchParams(req.body).toString();
-    } else {
-      const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
-      body = chunks.length ? Buffer.concat(chunks) : undefined;
     }
   }
 
-  const r = await fetch(target, {
-    method: req.method,
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": ""
-    },
-    body
-  });
+  try {
+    const r = await fetch(target, {
+      method: req.method,
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Mozilla/5.0"
+      },
+      body,
+      signal: AbortSignal.timeout(3500)
+    });
 
-  const buf = Buffer.from(await r.arrayBuffer());
-  res.status(r.status).send(buf);
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.status(r.status).send(buf);
+  } catch (err) {
+    res.status(504).send("Upstream timeout: " + err.message);
+  }
 };
