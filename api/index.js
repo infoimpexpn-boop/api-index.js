@@ -2,13 +2,42 @@ module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "*");
-  if (req.method === "OPTIONS") return res.status(200).end();
+  res.setHeader("Access-Control-Max-Age", "86400");
 
-  const target = req.query.url;
-  if (!target) return res.status(400).send("Missing target URL");
+  if (req.method === "OPTIONS") {
+    return res.status(200).end();
+  }
+
+  let rawUrl = decodeURIComponent(req.url || "");
+  let target = null;
+
+  if (rawUrl.includes("url=")) {
+    target = rawUrl.split("url=")[1];
+  } else if (rawUrl.includes("quest=")) {
+    target = rawUrl.split("quest=")[1];
+  }
+
+  if (!target || !target.startsWith("http")) {
+    return res.status(400).send("Missing target URL");
+  }
+
+  if (target.startsWith("http://www.boomlings.com")) {
+    target = target.replace("http://", "https://");
+  }
+
+  const targetHost = new URL(target).host;
+  const headers = {
+    "Host": targetHost,
+    "Accept": "*/*",
+    "User-Agent": ""
+  };
+
+  if (req.headers["content-type"]) {
+    headers["Content-Type"] = req.headers["content-type"];
+  }
 
   let body;
-  if (req.method === "POST") {
+  if (req.method !== "GET" && req.method !== "HEAD") {
     if (typeof req.body === "string") {
       body = req.body;
     } else if (Buffer.isBuffer(req.body)) {
@@ -19,19 +48,16 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const r = await fetch(target, {
+    const response = await fetch(target, {
       method: req.method,
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "User-Agent": "Mozilla/5.0"
-      },
+      headers,
       body,
-      signal: AbortSignal.timeout(3500)
+      redirect: "follow"
     });
 
-    const buf = Buffer.from(await r.arrayBuffer());
-    res.status(r.status).send(buf);
+    const buf = Buffer.from(await response.arrayBuffer());
+    res.status(response.status).send(buf);
   } catch (err) {
-    res.status(504).send("Upstream timeout: " + err.message);
+    res.status(502).send("Proxy error: " + err.message);
   }
 };
