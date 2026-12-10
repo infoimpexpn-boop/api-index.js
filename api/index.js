@@ -1,6 +1,27 @@
 const https = require("https");
 
-module.exports = (req, res) => {
+function getRawBody(req) {
+  return new Promise((resolve) => {
+    if (req.body !== undefined) {
+      if (typeof req.body === "string") return resolve(req.body);
+      if (Buffer.isBuffer(req.body)) return resolve(req.body.toString("utf8"));
+      if (typeof req.body === "object" && req.body !== null) {
+        return resolve(
+          Object.entries(req.body)
+            .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v ?? "")}`)
+            .join("&")
+        );
+      }
+    }
+    if (req.readableEnded) return resolve("");
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", () => resolve(""));
+  });
+}
+
+module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "*");
@@ -14,18 +35,7 @@ module.exports = (req, res) => {
 
   target = target.replace("http://boomlings.com", "https://boomlings.com");
 
-  let body = "";
-  if (req.method === "POST" && req.body) {
-    if (typeof req.body === "string") {
-      body = req.body;
-    } else if (Buffer.isBuffer(req.body)) {
-      body = req.body.toString("utf8");
-    } else if (typeof req.body === "object") {
-      body = Object.entries(req.body)
-        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v ?? "")}`)
-        .join("&");
-    }
-  }
+  const body = req.method === "POST" ? await getRawBody(req) : "";
 
   const options = {
     method: req.method,
