@@ -1,62 +1,50 @@
-module.exports = async (req, res) => {
+const https = require("https");
+
+module.exports = (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "*");
-  res.setHeader("Access-Control-Max-Age", "86400");
+  if (req.method === "OPTIONS") return res.status(200).end();
 
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
-  }
-
-  let rawUrl = decodeURIComponent(req.url || "");
-  let target = null;
-
-  if (rawUrl.includes("url=")) {
-    target = rawUrl.split("url=")[1];
-  } else if (rawUrl.includes("quest=")) {
-    target = rawUrl.split("quest=")[1];
-  }
-
+  const rawUrl = decodeURIComponent(req.url || "");
+  let target = rawUrl.includes("url=") ? rawUrl.split("url=")[1] : null;
   if (!target || !target.startsWith("http")) {
     return res.status(400).send("Missing target URL");
   }
 
-  if (target.startsWith("http://boomlings.com")) {
-    target = target.replace("http://", "https://");
-  }
+  target = target.replace("http://boomlings.com", "https://boomlings.com");
 
-  const headers = {
-    "Accept": "*/*",
-    "User-Agent": ""
-  };
-
-  if (req.headers["content-type"]) {
-    headers["Content-Type"] = req.headers["content-type"];
-  }
-
-  let body;
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    if (typeof req.body === "string") {
-      body = req.body;
-    } else if (Buffer.isBuffer(req.body)) {
-      body = req.body;
-    } else if (req.body && typeof req.body === "object") {
+  let body = "";
+  if (req.method === "POST") {
+    if (typeof req.body === "string") body = req.body;
+    else if (Buffer.isBuffer(req.body)) body = req.body.toString();
+    else if (req.body && typeof req.body === "object") {
       body = new URLSearchParams(req.body).toString();
     }
   }
 
-  try {
-    const response = await fetch(target, {
-      method: req.method,
-      headers,
-      body,
-      redirect: "follow",
-      signal: AbortSignal.timeout(3500)
-    });
+  const options = {
+    method: req.method,
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Content-Length": Buffer.byteLength(body),
+      "Accept": "*/*",
+      "User-Agent": ""
+    }
+  };
 
-    const buf = Buffer.from(await response.arrayBuffer());
-    res.status(response.status).send(buf);
-  } catch (err) {
+  const proxyReq = https.request(target, options, (proxyRes) => {
+    const chunks = [];
+    proxyRes.on("data", (d) => chunks.push(d));
+    proxyRes.on("end", () => {
+      res.status(proxyRes.statusCode).send(Buffer.concat(chunks));
+    });
+  });
+
+  proxyReq.on("error", (err) => {
     res.status(502).send("Proxy error: " + err.message);
-  }
+  });
+
+  if (body) proxyReq.write(body);
+  proxyReq.end();
 };
