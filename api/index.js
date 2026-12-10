@@ -21,13 +21,11 @@ module.exports = async (req, res) => {
     return res.status(400).send("Missing target URL");
   }
 
-  if (target.startsWith("http://www.boomlings.com")) {
+  if (target.startsWith("http://boomlings.com")) {
     target = target.replace("http://", "https://");
   }
 
-  const targetHost = new URL(target).host;
   const headers = {
-    "Host": targetHost,
     "Accept": "*/*",
     "User-Agent": ""
   };
@@ -52,7 +50,8 @@ module.exports = async (req, res) => {
       method: req.method,
       headers,
       body,
-      redirect: "follow"
+      redirect: "follow",
+      signal: AbortSignal.timeout(3500)
     });
 
     const buf = Buffer.from(await response.arrayBuffer());
