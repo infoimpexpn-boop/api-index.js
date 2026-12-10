@@ -14,45 +14,41 @@ module.exports = (req, res) => {
 
   target = target.replace("http://boomlings.com", "https://boomlings.com");
 
-  const reqChunks = [];
-  req.on("data", (chunk) => reqChunks.push(chunk));
-  req.on("end", () => {
-    let body = Buffer.concat(reqChunks);
-    if (body.length === 0 && req.body) {
-      if (typeof req.body === "string") body = Buffer.from(req.body);
-      else if (Buffer.isBuffer(req.body)) body = req.body;
-      else body = Buffer.from(new URLSearchParams(req.body).toString());
+  let body = "";
+  if (req.method === "POST" && req.body) {
+    if (typeof req.body === "string") {
+      body = req.body;
+    } else if (Buffer.isBuffer(req.body)) {
+      body = req.body.toString("utf8");
+    } else if (typeof req.body === "object") {
+      body = Object.entries(req.body)
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v ?? "")}`)
+        .join("&");
     }
-
-    const options = {
-      method: req.method,
-      headers: {
-        "Content-Type": req.headers["content-type"] || "application/x-www-form-urlencoded",
-        "Content-Length": body.length,
-        "Accept": "*/*",
-        "User-Agent": ""
-      }
-    };
-
-    const proxyReq = https.request(target, options, (proxyRes) => {
-      const chunks = [];
-      proxyRes.on("data", (d) => chunks.push(d));
-      proxyRes.on("end", () => {
-        res.status(proxyRes.statusCode).send(Buffer.concat(chunks));
-      });
-    });
-
-    proxyReq.on("error", (err) => {
-      res.status(502).send("Proxy error: " + err.message);
-    });
-
-    if (body.length > 0) proxyReq.write(body);
-    proxyReq.end();
-  });
-};
-
-module.exports.config = {
-  api: {
-    bodyParser: false
   }
+
+  const options = {
+    method: req.method,
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Content-Length": Buffer.byteLength(body),
+      "Accept": "*/*",
+      "User-Agent": ""
+    }
+  };
+
+  const proxyReq = https.request(target, options, (proxyRes) => {
+    const chunks = [];
+    proxyRes.on("data", (d) => chunks.push(d));
+    proxyRes.on("end", () => {
+      res.status(proxyRes.statusCode).send(Buffer.concat(chunks));
+    });
+  });
+
+  proxyReq.on("error", (err) => {
+    res.status(502).send("Proxy error: " + err.message);
+  });
+
+  if (body) proxyReq.write(body);
+  proxyReq.end();
 };
